@@ -58,12 +58,13 @@ export const meetingSlice = createSlice({
       if (index >= 0) state.insights[index] = action.payload;
       else state.insights.unshift(action.payload);
     },
-    patchInsight(state, action: PayloadAction<{ id: string; body?: string; status?: InsightCard['status']; append?: string }>) {
+    patchInsight(state, action: PayloadAction<{ id: string; body?: string; status?: InsightCard['status']; append?: string; data?: unknown }>) {
       const card = state.insights.find((item) => item.id === action.payload.id);
       if (!card) return;
       if (action.payload.append) card.body += action.payload.append;
       if (action.payload.body !== undefined) card.body = action.payload.body;
       if (action.payload.status) card.status = action.payload.status;
+      if (action.payload.data !== undefined) card.data = action.payload.data;
     },
     clearMeeting(state) {
       state.segments = [];

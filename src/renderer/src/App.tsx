@@ -434,7 +434,11 @@ export default function App() {
                     <Streamdown isAnimating={card.status === 'streaming'}>{card.body}</Streamdown>
                   </div>
                   {isPendingCapture(card) ? (
-                    <button className="capture-confirm" onClick={() => void captureAndAnswer((card.data as { query?: string }).query ?? card.sourceText ?? '请解答当前屏幕上的内容')}>
+                    <button className="capture-confirm" onClick={() => {
+                      const query = (card.data as { query?: string }).query ?? card.sourceText ?? '请解答当前屏幕上的内容';
+                      dispatch(patchInsight({ id: card.id, data: {}, status: 'done', body: '已允许截屏；正在生成新的屏幕解答卡片。' }));
+                      void captureAndAnswer(query);
+                    }}>
                       <Camera size={14} /> 允许截屏并解答
                     </button>
                   ) : null}
