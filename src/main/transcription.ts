@@ -56,7 +56,6 @@ export class StreamingTranscriptionService {
     this.socket = socket;
     this.running = true;
     this.stopInitiated = false;
-    this.turnOrder = 0;
     this.orderByItem.clear();
 
     const isCurrent = () => this.generation === id && this.socket === socket;
