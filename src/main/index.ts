@@ -25,10 +25,10 @@ function preloadPath(): string {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 500,
-    height: 760,
-    minWidth: 420,
-    minHeight: 560,
+    width: 720,
+    height: 460,
+    minWidth: 560,
+    minHeight: 360,
     show: false,
     alwaysOnTop: true,
     frame: false,

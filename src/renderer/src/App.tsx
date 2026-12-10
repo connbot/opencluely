@@ -2,18 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Streamdown } from 'streamdown';
 import {
-  Activity,
+  AudioLines,
   Bot,
   Camera,
+  Copy,
+  CornerDownLeft,
   Download,
   Eraser,
+  FileText,
   GitPullRequest,
+  LayoutGrid,
   ListChecks,
   Mic,
-  MicOff,
-  Play,
   Search,
-  Send,
   Settings,
   Square,
 } from 'lucide-react';
@@ -176,10 +177,11 @@ export default function App() {
   const meeting = useSelector((state: RootState) => state.meeting);
   const [question, setQuestion] = useState('');
   const [demoRunning, setDemoRunning] = useState(false);
+  const [view, setView] = useState<'copilot' | 'transcript' | 'summary'>('copilot');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const audioRef = useRef<AudioRuntime | null>(null);
   const demoTimerRef = useRef<number | null>(null);
   const transcriptListRef = useRef<HTMLDivElement | null>(null);
-  const handledRef = useRef(new Set<string>());
   const lastSummaryCountRef = useRef(0);
 
   const stopMic = () => {
@@ -313,6 +315,10 @@ export default function App() {
       setDemoRunning(false);
       return;
     }
+
+    dispatch(clearMeeting());
+    lastSummaryCountRef.current = 0;
+    setView('copilot');
     setDemoRunning(true);
     let index = 0;
     ingestTranscript(demoLines[index], 'demo');
@@ -326,11 +332,7 @@ export default function App() {
       }
       const line = demoLines[index];
       index += 1;
-      const key = line.slice(0, 48);
-      if (!handledRef.current.has(key)) {
-        handledRef.current.add(key);
-        ingestTranscript(line, 'demo');
-      }
+      ingestTranscript(line, 'demo');
     }, 3600);
   };
 
@@ -339,6 +341,25 @@ export default function App() {
     if (!input) return;
     setQuestion('');
     void runAgentTask('ask', input, '秘书回答');
+  };
+
+  const clearCurrentMeeting = () => {
+    if (demoTimerRef.current) window.clearInterval(demoTimerRef.current);
+    demoTimerRef.current = null;
+    setDemoRunning(false);
+    lastSummaryCountRef.current = 0;
+    dispatch(clearMeeting());
+    setView('copilot');
+  };
+
+  const copyTranscript = async () => {
+    const text = meeting.segments.map((segment) => `[${new Date(segment.startedAt).toLocaleTimeString()}] ${segment.speaker}: ${segment.text}`).join('\n');
+    await navigator.clipboard.writeText(text);
+  };
+
+  const generateSummary = () => {
+    setView('summary');
+    void runAgentTask('summary', '生成会议纪要', '实时会议纪要');
   };
 
   const exportMeeting = () => {
@@ -371,73 +392,45 @@ export default function App() {
   return (
     <div className="app-shell">
       <div className="hud-window">
-        <header className="hud-header">
-          <div className="brand-lockup">
-            <span className={`status-orb ${meeting.listening ? 'listening' : ''}`}><Activity size={13} /></span>
-            <div>
-              <div className="brand-name">OpenCluely</div>
-              <div className="model-label">{meeting.listening ? '正在监听会议' : meeting.modelLabel}</div>
-            </div>
-          </div>
-          <div className="hotkey-hint">⌘⇧Space</div>
+        <header className="ask-bar">
+          <input
+            value={question}
+            placeholder="Ask or search anything"
+            onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') submitQuestion();
+            }}
+          />
+          <button className="return-button" title="提问" onClick={submitQuestion}><CornerDownLeft size={16} /></button>
         </header>
 
         {meeting.lastError ? <div className="error-banner">{meeting.lastError}</div> : null}
 
-        <div className="action-strip">
-          <button className={meeting.listening ? 'danger icon-action' : 'primary icon-action'} title={meeting.listening ? '停止监听' : '开始监听'} onClick={() => (meeting.listening ? stopMic() : void startMic())}>
-            {meeting.listening ? <MicOff size={15} /> : <Mic size={15} />}
-            <span>{meeting.listening ? '停止' : '监听'}</span>
-          </button>
-          <button className={`icon-action ${demoRunning ? 'active' : ''}`} title="运行 Demo 会议" onClick={toggleDemo}>
-            {demoRunning ? <Square size={14} /> : <Play size={14} />}
-            <span>Demo</span>
-          </button>
-          <button className="icon-action" title="捕获并解答屏幕内容" onClick={() => void captureAndAnswer('请解答当前屏幕上的内容')}>
-            <Camera size={14} />
-            <span>屏幕</span>
-          </button>
-          <button className="icon-action" title="生成会议纪要" onClick={() => void runAgentTask('summary', '生成会议纪要', '实时会议纪要')}>
-            <ListChecks size={14} />
-            <span>纪要</span>
-          </button>
-          <button className="icon-action subtle" title="导出 Markdown" onClick={exportMeeting}>
-            <Download size={14} />
-          </button>
-          <button className="icon-action subtle" title="清空会议" onClick={() => dispatch(clearMeeting())}>
-            <Eraser size={14} />
-          </button>
-        </div>
-
-        <main className="hud-content">
-          <section className="copilot-deck">
-            <div className="section-heading">
-              <Bot size={14} /> Copilot
-              <span>{meeting.insights.length ? `${meeting.insights.length} 条` : '待命中'}</span>
-            </div>
-            <div className="insight-list hud-scroll">
+        <main className="conversation-surface">
+          {view === 'copilot' ? (
+            <div className="answer-feed hud-scroll">
               {meeting.insights.length === 0 ? (
                 <div className="empty-copilot">
                   <div className="empty-icon"><Bot size={22} /></div>
-                  <b> proactive 秘书待命</b>
-                  <p>会议中提到 PR、技术问题或行动项时，我会自动在这里给出答案。</p>
+                  <h2>Meeting copilot is listening</h2>
+                  <p>运行 Demo 或开始监听。PR 状态、解决方案、行动项和屏幕解题会作为连续回答出现在这里。</p>
                 </div>
               ) : null}
               {meeting.insights.map((card) => (
-                <article className={`insight-card ${card.status}`} key={card.id}>
-                  <header>
+                <article className={`answer-turn ${card.status}`} key={card.id}>
+                  {card.sourceText ? <div className="query-bubble">{card.sourceText}</div> : null}
+                  <div className="answer-meta">
                     <span className="card-icon">{iconFor(card.type)}</span>
                     <b>{card.title}</b>
-                    <span className="card-state">{card.status === 'streaming' ? '思考中' : card.status === 'error' ? '失败' : '完成'}</span>
-                  </header>
-                  {card.sourceText ? <div className="source">“{card.sourceText}”</div> : null}
+                    <span>{card.status === 'streaming' ? 'Thinking…' : card.status === 'error' ? 'Error' : 'Done'}</span>
+                  </div>
                   <div className="markdown-body">
                     <Streamdown isAnimating={card.status === 'streaming'}>{card.body}</Streamdown>
                   </div>
                   {isPendingCapture(card) ? (
                     <button className="capture-confirm" onClick={() => {
                       const query = (card.data as { query?: string }).query ?? card.sourceText ?? '请解答当前屏幕上的内容';
-                      dispatch(patchInsight({ id: card.id, data: {}, status: 'done', body: '已允许截屏；正在生成新的屏幕解答卡片。' }));
+                      dispatch(patchInsight({ id: card.id, data: {}, status: 'done', body: '已允许截屏；正在生成新的屏幕解答。' }));
                       void captureAndAnswer(query);
                     }}>
                       <Camera size={14} /> 允许截屏并解答
@@ -446,32 +439,68 @@ export default function App() {
                 </article>
               ))}
             </div>
-          </section>
+          ) : null}
 
-          <section className="transcript-section">
-            <div className="section-heading">
-              <Mic size={14} /> Transcript
-              <span>{meeting.segments.length} 条</span>
-            </div>
-            <div className="transcript-list hud-scroll" ref={transcriptListRef}>
-              {meeting.segments.length === 0 ? (
-                <div className="empty-transcript">开始监听或运行 Demo，实时文字会出现在这里。</div>
-              ) : null}
-              {meeting.segments.map((segment) => (
-                <div className="segment" key={segment.id}>
-                  <div className="segment-meta">
-                    <b>{segment.speaker}</b>
-                    <span>{new Date(segment.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                  </div>
-                  <p>{segment.text}</p>
+          {view === 'transcript' ? (
+            <div className="meeting-record">
+              <header className="record-header">
+                <h1>实时会议 Transcript</h1>
+                <div className="record-pills">
+                  <span>{new Date().toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                  <span>{meeting.segments.length} segments</span>
                 </div>
-              ))}
-              {meeting.partialText ? <div className="segment partial"><p>{meeting.partialText}</p></div> : null}
+              </header>
+              <div className="record-subhead">
+                <span>TRANSCRIPT</span>
+                <button onClick={() => void copyTranscript()}><Copy size={13} /> Copy Transcript</button>
+              </div>
+              <div className="transcript-lines hud-scroll" ref={transcriptListRef}>
+                {meeting.segments.length === 0 ? <div className="empty-transcript">开始监听或运行 Demo，实时文字会出现在这里。</div> : null}
+                {meeting.segments.map((segment) => (
+                  <div className="transcript-line" key={segment.id}>
+                    <time>{new Date(segment.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+                    <b>{segment.speaker}</b>
+                    <p>{segment.text}</p>
+                  </div>
+                ))}
+                {meeting.partialText ? (
+                  <div className="transcript-line partial">
+                    <time>Now</time>
+                    <b>Live</b>
+                    <p>{meeting.partialText}</p>
+                  </div>
+                ) : null}
+              </div>
             </div>
-          </section>
+          ) : null}
 
-          <details className="context-drawer">
-            <summary><Settings size={13} /> 会议上下文</summary>
+          {view === 'summary' ? (
+            <div className="summary-view hud-scroll">
+              {meeting.insights.filter((card) => card.type === 'summary').length === 0 ? (
+                <div className="empty-copilot">
+                  <div className="empty-icon"><FileText size={22} /></div>
+                  <h2>还没有会议纪要</h2>
+                  <p>点击下方纪要按钮后，会根据当前 transcript 生成重点、决策、行动项和风险。</p>
+                </div>
+              ) : null}
+              {meeting.insights.filter((card) => card.type === 'summary').map((card) => (
+                <article className={`answer-turn summary-turn ${card.status}`} key={card.id}>
+                  <div className="answer-meta">
+                    <span className="card-icon"><ListChecks size={14} /></span>
+                    <b>{card.title}</b>
+                    <span>{card.status === 'streaming' ? 'Thinking…' : card.status === 'error' ? 'Error' : 'Done'}</span>
+                  </div>
+                  <div className="markdown-body large">
+                    <Streamdown isAnimating={card.status === 'streaming'}>{card.body}</Streamdown>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : null}
+        </main>
+
+        {settingsOpen ? (
+          <div className="settings-popover">
             <label>
               默认 GitHub 仓库
               <input
@@ -481,20 +510,27 @@ export default function App() {
                 onBlur={() => void window.opencluely.setSettings({ defaultRepo: meeting.defaultRepo })}
               />
             </label>
-            <p>用于“那个 feature 的 PR 怎么样了”这类追问。MCP 服务可在 `~/.opencluely/mcp.json` 接入。</p>
-          </details>
-        </main>
+            <p>用于“那个 feature 的 PR 怎么样了”。MCP 可在 `~/.opencluely/mcp.json` 由用户自行接入。</p>
+          </div>
+        ) : null}
 
-        <footer className="ask-composer">
-          <input
-            value={question}
-            placeholder="问秘书：刚才的方案有什么风险？"
-            onChange={(event) => setQuestion(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') submitQuestion();
-            }}
-          />
-          <button className="send-button" onClick={submitQuestion}><Send size={15} /></button>
+        <footer className="control-bar">
+          <button className="control-logo" title="OpenCluely"><Bot size={17} /></button>
+          <div className="control-center">
+            <button title="捕获并解答屏幕内容" onClick={() => void captureAndAnswer('请解答当前屏幕上的内容')}><Camera size={16} /></button>
+            <button title="会议上下文设置" className={settingsOpen ? 'active' : ''} onClick={() => setSettingsOpen((open) => !open)}><Settings size={16} /></button>
+            <button title={view === 'transcript' ? '显示 Copilot' : '显示 Transcript'} className={view === 'transcript' ? 'active' : ''} onClick={() => setView(view === 'transcript' ? 'copilot' : 'transcript')}><LayoutGrid size={16} /></button>
+            <span className="control-divider" />
+            <button title={meeting.listening ? '停止监听' : '开始监听'} className={meeting.listening ? 'recording' : ''} onClick={() => (meeting.listening ? stopMic() : void startMic())}>
+              <AudioLines size={17} />
+            </button>
+          </div>
+          <div className="control-right">
+            <button className="text-control" title="生成会议纪要" onClick={generateSummary}><FileText size={14} /> 纪要</button>
+            <button className="text-control" title="运行 Demo 会议" onClick={toggleDemo}>{demoRunning ? <Square size={13} /> : <Mic size={13} />} Demo</button>
+            <button title="导出 Markdown" onClick={exportMeeting}><Download size={15} /></button>
+            <button title="清空会议" onClick={clearCurrentMeeting}><Eraser size={15} /></button>
+          </div>
         </footer>
       </div>
     </div>
