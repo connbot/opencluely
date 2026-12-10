@@ -25,14 +25,15 @@ function preloadPath(): string {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 780,
-    minWidth: 880,
-    minHeight: 620,
+    width: 500,
+    height: 760,
+    minWidth: 420,
+    minHeight: 560,
     show: false,
     alwaysOnTop: true,
-    titleBarStyle: 'hiddenInset',
-    backgroundColor: '#070b14',
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
     webPreferences: {
       preload: preloadPath(),
       contextIsolation: true,

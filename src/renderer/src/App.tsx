@@ -121,7 +121,11 @@ function handleProactive(text: string): void {
   }
 
   if (trigger.type === 'screen-answer') {
-    void captureAndAnswer(trigger.query);
+    const card = createCard('screen-answer', '检测到屏幕解题需求', trigger.query);
+    card.body = '会议中提到了屏幕内容。为保护隐私，OpenCluely 不会自动截屏上传；确认后再捕获当前屏幕并解答。';
+    card.status = 'done';
+    card.data = { pendingCapture: true, query: trigger.query };
+    store.dispatch(upsertInsight(card));
     return;
   }
 
@@ -154,6 +158,18 @@ type AudioRuntime = {
   processor: ScriptProcessorNode;
 };
 
+function releaseAudioRuntime(runtime: AudioRuntime | null): void {
+  if (!runtime) return;
+  runtime.processor.disconnect();
+  runtime.sources.forEach((source) => source.disconnect());
+  runtime.streams.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
+  void runtime.context.close();
+}
+
+function isPendingCapture(card: InsightCard): boolean {
+  return Boolean(card.data && typeof card.data === 'object' && (card.data as { pendingCapture?: boolean }).pendingCapture);
+}
+
 export default function App() {
   const dispatch = useDispatch();
   const meeting = useSelector((state: RootState) => state.meeting);
@@ -161,8 +177,16 @@ export default function App() {
   const [demoRunning, setDemoRunning] = useState(false);
   const audioRef = useRef<AudioRuntime | null>(null);
   const demoTimerRef = useRef<number | null>(null);
+  const transcriptListRef = useRef<HTMLDivElement | null>(null);
   const handledRef = useRef(new Set<string>());
   const lastSummaryCountRef = useRef(0);
+
+  const stopMic = () => {
+    releaseAudioRuntime(audioRef.current);
+    audioRef.current = null;
+    void window.opencluely.stopTranscription();
+    dispatch(setListening(false));
+  };
 
   useEffect(() => {
     void window.opencluely.getStatus().then((status) => dispatch(setStatus(status)));
@@ -172,8 +196,15 @@ export default function App() {
       if (event.type === 'delta') dispatch(appendPartial(event.text ?? ''));
       if (event.type === 'partial') dispatch(setPartial(event.text ?? ''));
       if (event.type === 'final') ingestTranscript(event.text ?? '', 'mic');
-      if (event.type === 'closed') dispatch(setListening(false));
+      if (event.type === 'closed') {
+        releaseAudioRuntime(audioRef.current);
+        audioRef.current = null;
+        dispatch(setListening(false));
+      }
       if (event.type === 'error') {
+        releaseAudioRuntime(audioRef.current);
+        audioRef.current = null;
+        void window.opencluely.stopTranscription();
         dispatch(setError(event.error));
         dispatch(setListening(false));
       }
@@ -205,25 +236,17 @@ export default function App() {
     }
   }, [meeting.segments.length]);
 
-  const stopMic = () => {
-    const runtime = audioRef.current;
-    if (runtime) {
-      runtime.processor.disconnect();
-      runtime.sources.forEach((source) => source.disconnect());
-      runtime.streams.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
-      void runtime.context.close();
-      audioRef.current = null;
-    }
-    void window.opencluely.stopTranscription();
-    dispatch(setListening(false));
-  };
+  useEffect(() => {
+    const list = transcriptListRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [meeting.segments.length, meeting.partialText]);
 
   const startMic = async () => {
+    let systemStream: MediaStream | null;
     try {
       dispatch(setError(undefined));
       await window.opencluely.startTranscription();
 
-      let systemStream: MediaStream | null = null;
       try {
         systemStream = await navigator.mediaDevices.getDisplayMedia({
           video: { width: 32, height: 32, frameRate: 1 },
@@ -232,7 +255,8 @@ export default function App() {
         systemStream.getVideoTracks().forEach((track) => {
           track.enabled = false;
         });
-        if (!systemStream.getAudioTracks().length) {
+        const hasLiveAudio = systemStream.getAudioTracks().some((track) => track.readyState === 'live');
+        if (!hasLiveAudio) {
           systemStream.getTracks().forEach((track) => track.stop());
           systemStream = null;
         }
@@ -240,10 +264,17 @@ export default function App() {
         systemStream = null;
       }
 
-      const micStream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-        video: false,
-      });
+      let micStream: MediaStream;
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+          video: false,
+        });
+      } catch (error) {
+        systemStream?.getTracks().forEach((track) => track.stop());
+        throw error;
+      }
+
       const streams = [systemStream, micStream].filter(Boolean) as MediaStream[];
       const context = new AudioContext();
       const mix = context.createGain();
@@ -264,6 +295,7 @@ export default function App() {
       mix.connect(processor);
       processor.connect(silentOutput);
       silentOutput.connect(context.destination);
+      releaseAudioRuntime(audioRef.current);
       audioRef.current = { streams, context, sources, processor };
       dispatch(setListening(true));
       if (!systemStream) dispatch(setError('未能捕获系统音频，已退回“仅麦克风”。macOS 需要在系统选择器中勾选共享音频，并授予屏幕/系统音频权限。'));
@@ -328,112 +360,138 @@ export default function App() {
   };
 
   const iconFor = (type: string) => {
-    if (type === 'github-pr') return <GitPullRequest size={16} />;
-    if (type === 'web-search') return <Search size={16} />;
-    if (type === 'action-item' || type === 'summary') return <ListChecks size={16} />;
-    return <Bot size={16} />;
+    if (type === 'github-pr') return <GitPullRequest size={14} />;
+    if (type === 'web-search') return <Search size={14} />;
+    if (type === 'action-item' || type === 'summary') return <ListChecks size={14} />;
+    if (type === 'screen-answer') return <Camera size={14} />;
+    return <Bot size={14} />;
   };
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div>
-          <div className="brand"><Activity size={20} /> OpenCluely</div>
-          <div className="subtitle">Proactive meeting secretary · {meeting.modelLabel}</div>
-        </div>
-        <div className="toolbar">
-          <button className={meeting.listening ? 'danger' : 'primary'} onClick={() => (meeting.listening ? stopMic() : void startMic())}>
-            {meeting.listening ? <MicOff size={16} /> : <Mic size={16} />}
-            {meeting.listening ? '停止监听' : '开始监听'}
-          </button>
-          <button onClick={toggleDemo} className={demoRunning ? 'active' : ''}>
-            {demoRunning ? <Square size={16} /> : <Play size={16} />}
-            {demoRunning ? '停止 Demo' : 'Demo 会议'}
-          </button>
-          <button onClick={() => void captureAndAnswer('请解答当前屏幕上的内容')}>
-            <Camera size={16} /> 屏幕解题
-          </button>
-          <button onClick={() => void runAgentTask('summary', '生成会议纪要', '实时会议纪要')}>
-            <ListChecks size={16} /> 生成纪要
-          </button>
-          <button onClick={exportMeeting}>
-            <Download size={16} /> 导出
-          </button>
-          <button className="ghost" onClick={() => dispatch(clearMeeting())}>
-            <Eraser size={16} /> 清空
-          </button>
-        </div>
-      </header>
-
-      {meeting.lastError ? <div className="error-banner">{meeting.lastError}</div> : null}
-
-      <main className="workspace">
-        <section className="transcript-panel">
-          <div className="panel-title">
-            <Mic size={17} /> 实时 Transcript
-            <span>{meeting.segments.length} 条</span>
+      <div className="hud-window">
+        <header className="hud-header">
+          <div className="brand-lockup">
+            <span className={`status-orb ${meeting.listening ? 'listening' : ''}`}><Activity size={13} /></span>
+            <div>
+              <div className="brand-name">OpenCluely</div>
+              <div className="model-label">{meeting.listening ? '正在监听会议' : meeting.modelLabel}</div>
+            </div>
           </div>
-          <div className="transcript-list">
-            {meeting.segments.length === 0 ? (
-              <div className="empty-state">
-                <h3>像秘书一样参加会议</h3>
-                <p>开始监听或运行 Demo 会议。OpenCluely 会实时整理 transcript、摘要、行动项，并主动查 PR、搜方案、解屏幕题。</p>
-              </div>
-            ) : null}
-            {meeting.segments.map((segment) => (
-              <div className="segment" key={segment.id}>
-                <div className="segment-meta">
-                  <b>{segment.speaker}</b>
-                  <span>{new Date(segment.startedAt).toLocaleTimeString()}</span>
+          <div className="hotkey-hint">⌘⇧Space</div>
+        </header>
+
+        {meeting.lastError ? <div className="error-banner">{meeting.lastError}</div> : null}
+
+        <div className="action-strip">
+          <button className={meeting.listening ? 'danger icon-action' : 'primary icon-action'} title={meeting.listening ? '停止监听' : '开始监听'} onClick={() => (meeting.listening ? stopMic() : void startMic())}>
+            {meeting.listening ? <MicOff size={15} /> : <Mic size={15} />}
+            <span>{meeting.listening ? '停止' : '监听'}</span>
+          </button>
+          <button className={`icon-action ${demoRunning ? 'active' : ''}`} title="运行 Demo 会议" onClick={toggleDemo}>
+            {demoRunning ? <Square size={14} /> : <Play size={14} />}
+            <span>Demo</span>
+          </button>
+          <button className="icon-action" title="捕获并解答屏幕内容" onClick={() => void captureAndAnswer('请解答当前屏幕上的内容')}>
+            <Camera size={14} />
+            <span>屏幕</span>
+          </button>
+          <button className="icon-action" title="生成会议纪要" onClick={() => void runAgentTask('summary', '生成会议纪要', '实时会议纪要')}>
+            <ListChecks size={14} />
+            <span>纪要</span>
+          </button>
+          <button className="icon-action subtle" title="导出 Markdown" onClick={exportMeeting}>
+            <Download size={14} />
+          </button>
+          <button className="icon-action subtle" title="清空会议" onClick={() => dispatch(clearMeeting())}>
+            <Eraser size={14} />
+          </button>
+        </div>
+
+        <main className="hud-content">
+          <section className="copilot-deck">
+            <div className="section-heading">
+              <Bot size={14} /> Copilot
+              <span>{meeting.insights.length ? `${meeting.insights.length} 条` : '待命中'}</span>
+            </div>
+            <div className="insight-list hud-scroll">
+              {meeting.insights.length === 0 ? (
+                <div className="empty-copilot">
+                  <div className="empty-icon"><Bot size={22} /></div>
+                  <b> proactive 秘书待命</b>
+                  <p>会议中提到 PR、技术问题或行动项时，我会自动在这里给出答案。</p>
                 </div>
-                <p>{segment.text}</p>
-              </div>
-            ))}
-            {meeting.partialText ? <div className="segment partial"><p>{meeting.partialText}</p></div> : null}
-          </div>
-          <div className="ask-row">
-            <input
-              value={question}
-              placeholder="直接问会议秘书，例如：刚才提到的方案有什么风险？"
-              onChange={(event) => setQuestion(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') submitQuestion();
-              }}
-            />
-            <button className="primary" onClick={submitQuestion}><Send size={16} /> 提问</button>
-          </div>
-        </section>
+              ) : null}
+              {meeting.insights.map((card) => (
+                <article className={`insight-card ${card.status}`} key={card.id}>
+                  <header>
+                    <span className="card-icon">{iconFor(card.type)}</span>
+                    <b>{card.title}</b>
+                    <span className="card-state">{card.status === 'streaming' ? '思考中' : card.status === 'error' ? '失败' : '完成'}</span>
+                  </header>
+                  {card.sourceText ? <div className="source">“{card.sourceText}”</div> : null}
+                  <div className="markdown-body">
+                    <Streamdown isAnimating={card.status === 'streaming'}>{card.body}</Streamdown>
+                  </div>
+                  {isPendingCapture(card) ? (
+                    <button className="capture-confirm" onClick={() => void captureAndAnswer((card.data as { query?: string }).query ?? card.sourceText ?? '请解答当前屏幕上的内容')}>
+                      <Camera size={14} /> 允许截屏并解答
+                    </button>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          </section>
 
-        <aside className="insight-panel">
-          <div className="settings-card">
-            <div className="panel-title"><Settings size={16} /> 会议上下文</div>
+          <section className="transcript-section">
+            <div className="section-heading">
+              <Mic size={14} /> Transcript
+              <span>{meeting.segments.length} 条</span>
+            </div>
+            <div className="transcript-list hud-scroll" ref={transcriptListRef}>
+              {meeting.segments.length === 0 ? (
+                <div className="empty-transcript">开始监听或运行 Demo，实时文字会出现在这里。</div>
+              ) : null}
+              {meeting.segments.map((segment) => (
+                <div className="segment" key={segment.id}>
+                  <div className="segment-meta">
+                    <b>{segment.speaker}</b>
+                    <span>{new Date(segment.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  </div>
+                  <p>{segment.text}</p>
+                </div>
+              ))}
+              {meeting.partialText ? <div className="segment partial"><p>{meeting.partialText}</p></div> : null}
+            </div>
+          </section>
+
+          <details className="context-drawer">
+            <summary><Settings size={13} /> 会议上下文</summary>
             <label>
               默认 GitHub 仓库
               <input
                 value={meeting.defaultRepo}
-                placeholder="owner/repo，例如 connbot/opencluely"
+                placeholder="owner/repo"
                 onChange={(event) => dispatch(setDefaultRepo(event.target.value))}
                 onBlur={() => void window.opencluely.setSettings({ defaultRepo: meeting.defaultRepo })}
               />
             </label>
-            <p>设置后，会议里说“那个 feature 的 PR 怎么样了”会自动在这个仓库里查。</p>
-          </div>
+            <p>用于“那个 feature 的 PR 怎么样了”这类追问。MCP 服务可在 `~/.opencluely/mcp.json` 接入。</p>
+          </details>
+        </main>
 
-          <div className="panel-title"><Bot size={17} /> Proactive Insights</div>
-          <div className="insight-list">
-            {meeting.insights.length === 0 ? <div className="empty-small">暂无非介入式建议。检测到 PR 问题、技术问题或行动项时会自动出现。</div> : null}
-            {meeting.insights.map((card) => (
-              <article className={`insight-card ${card.status}`} key={card.id}>
-                <header>{iconFor(card.type)} <b>{card.title}</b><span>{card.status === 'streaming' ? '进行中' : card.status === 'error' ? '失败' : '完成'}</span></header>
-                {card.sourceText ? <div className="source">触发：{card.sourceText}</div> : null}
-                <div className="markdown-body">
-                  <Streamdown isAnimating={card.status === 'streaming'}>{card.body}</Streamdown>
-                </div>
-              </article>
-            ))}
-          </div>
-        </aside>
-      </main>
+        <footer className="ask-composer">
+          <input
+            value={question}
+            placeholder="问秘书：刚才的方案有什么风险？"
+            onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') submitQuestion();
+            }}
+          />
+          <button className="send-button" onClick={submitQuestion}><Send size={15} /></button>
+        </footer>
+      </div>
     </div>
   );
 }
