@@ -137,7 +137,7 @@ function handleProactive(text: string): void {
   void runAgentTask('web-search', trigger.query, '会议问题快速检索');
 }
 
-function ingestTranscript(text: string, source: TranscriptSegment['source']): void {
+function ingestTranscript(text: string, source: TranscriptSegment['source'], turnOrder?: number): void {
   const clean = text.trim();
   if (!clean) return;
   store.dispatch(addSegment({
@@ -147,6 +147,7 @@ function ingestTranscript(text: string, source: TranscriptSegment['source']): vo
     startedAt: Date.now(),
     final: true,
     source,
+    turnOrder,
   }));
   handleProactive(clean);
 }
@@ -195,7 +196,7 @@ export default function App() {
     const offTranscript = window.opencluely.onTranscriptionEvent((event) => {
       if (event.type === 'delta') dispatch(appendPartial(event.text ?? ''));
       if (event.type === 'partial') dispatch(setPartial(event.text ?? ''));
-      if (event.type === 'final') ingestTranscript(event.text ?? '', 'mic');
+      if (event.type === 'final') ingestTranscript(event.text ?? '', 'mic', event.turnOrder);
       if (event.type === 'closed') {
         releaseAudioRuntime(audioRef.current);
         audioRef.current = null;

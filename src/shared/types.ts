@@ -5,6 +5,7 @@ export type TranscriptSegment = {
   startedAt: number;
   final: boolean;
   source: 'mic' | 'system' | 'demo' | 'manual';
+  turnOrder?: number;
 };
 
 export type InsightType = 'summary' | 'action-item' | 'github-pr' | 'web-search' | 'screen-answer' | 'answer' | 'error';

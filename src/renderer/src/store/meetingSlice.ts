@@ -44,7 +44,13 @@ export const meetingSlice = createSlice({
       state.lastError = action.payload;
     },
     addSegment(state, action: PayloadAction<TranscriptSegment>) {
-      state.segments.push(action.payload);
+      if (action.payload.turnOrder === undefined) {
+        state.segments.push(action.payload);
+      } else {
+        const insertAt = state.segments.findIndex((segment) => segment.turnOrder !== undefined && segment.turnOrder > action.payload.turnOrder!);
+        if (insertAt >= 0) state.segments.splice(insertAt, 0, action.payload);
+        else state.segments.push(action.payload);
+      }
       state.partialText = '';
     },
     setPartial(state, action: PayloadAction<string>) {
