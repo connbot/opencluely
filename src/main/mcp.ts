@@ -79,7 +79,7 @@ export class McpToolRegistry {
         name: 'opencluely',
         version: '0.1.0',
         protocol: validated.config.protocol ?? 'auto',
-        requestTimeoutMs: validated.config.timeout ?? 20_000,
+        requestTimeoutMs: (validated.config.timeout ?? 20) * 1000,
       });
 
       try {
@@ -102,6 +102,10 @@ export class McpToolRegistry {
         let added = 0;
         for (const tool of serverTools) {
           if (!isMcpInputSchemaDeclarable(tool.inputSchema)) continue;
+          if (tool.annotations?.readOnlyHint !== true) {
+            console.warn(`[opencluely] MCP tool ${serverName}/${tool.name} skipped: automatic meeting agents only expose tools explicitly marked readOnlyHint`);
+            continue;
+          }
           const baseName = createMcpToolName(serverName, tool.name, (name) => taken.has(name));
           taken.add(baseName);
           tools.push({

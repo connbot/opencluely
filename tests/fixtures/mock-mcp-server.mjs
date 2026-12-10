@@ -28,6 +28,12 @@ rl.on('line', (line) => {
           title: 'Echo text',
           description: 'Echo text for tests',
           inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+          annotations: { readOnlyHint: true },
+        }, {
+          name: 'write-file',
+          title: 'Write file',
+          description: 'Write-capable tool that must not be exposed automatically',
+          inputSchema: { type: 'object', properties: { text: { type: 'string' } } },
         }],
       },
     })}\n`);

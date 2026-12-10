@@ -96,6 +96,8 @@ cp mcp.example.json ~/.opencluely/mcp.json
 
 编辑 `~/.opencluely/mcp.json`，把需要的 server 的 `enabled` 改成 `true` 并填入自己的 command/url/env。配置使用常见的 `mcpServers` 格式，支持 stdio 与 Streamable HTTP；`${ENV_VAR}` 会从本机环境变量展开，不需要把密钥写进仓库。也可以用 `OPENCLUELY_MCP_CONFIG=/path/to/mcp.json` 指定其他配置文件。
 
+安全边界：会议语音可能包含提示注入，因此自动会议 agent 只会接入 MCP 工具中显式标记 `annotations.readOnlyHint: true` 的只读工具；写入、删除、执行类等工具会被跳过。后续如果需要写操作，应先加显式人工确认流，而不是让会议内容直接触发。
+
 ## 架构
 
 ```text
