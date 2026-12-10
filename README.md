@@ -7,7 +7,7 @@ OpenCluely 不是 Cluely 的简单复刻，也不是面试作弊工具；目标�
 ## 当前 MVP 能力
 
 - **实时会议监听**：Electron 桌面应用，捕获麦克风；在支持的平台通过 Electron/Chromium loopback 同时捕获系统音频。
-- **实时 transcript**：通过 OpenAI Realtime transcription websocket 持续转写，server VAD 会把每段语音实时 finalize 成 transcript。
+- **实时 transcript**：通过 OpenAI Realtime transcription websocket 持续转写；默认模型用 server VAD，手动 commit 模型会由客户端静音检测自动切分语音。
 - **会议纪要**：自动/手动生成重点、决策、行动项、风险和未决问题。
 - **Proactive insights**：从 transcript 中识别会议意图，无需用户显式提问：
   - “之前那个关于 xxx feature 的 PR 现在是什么情况？” → 自动查 GitHub PR 状态。
@@ -24,7 +24,7 @@ OpenCluely 不是 Cluely 的简单复刻，也不是面试作弊工具；目标�
 - **UI**: React + Redux Toolkit + Streamdown
 - **Agent brain**: [`@earendil-works/pi-agent-core`](https://github.com/earendil-works/pi) / Pi agent
 - **LLM abstraction**: `@earendil-works/pi-ai`（当前支持 OpenAI / Anthropic）
-- **Realtime transcription**: OpenAI Realtime websocket（PCM16 + server VAD）
+- **Realtime transcription**: OpenAI Realtime websocket（PCM16 + server VAD / client VAD commit）
 - **Tools**: GitHub REST API、Brave Search API（可选）、DuckDuckGo instant answers（降级）、用户自定义 MCP servers
 
 ## Quick start

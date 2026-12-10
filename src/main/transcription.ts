@@ -34,10 +34,18 @@ export class StreamingTranscriptionService {
 
   private turnOrder = 0;
 
+  private manualCommitRequired = false;
+
+  private bufferedAudio = false;
+
   private readonly orderByItem = new Map<string, number>();
 
   get isRunning(): boolean {
     return this.running;
+  }
+
+  get requiresManualCommit(): boolean {
+    return this.manualCommitRequired;
   }
 
   async start(emit: Emit): Promise<void> {
@@ -56,6 +64,8 @@ export class StreamingTranscriptionService {
     this.socket = socket;
     this.running = true;
     this.stopInitiated = false;
+    this.manualCommitRequired = NO_SERVER_VAD_MODELS.has(model);
+    this.bufferedAudio = false;
     this.orderByItem.clear();
 
     const isCurrent = () => this.generation === id && this.socket === socket;
@@ -69,9 +79,12 @@ export class StreamingTranscriptionService {
         return;
       }
 
-      if (event.type === 'input_audio_buffer.speech_started' && event.item_id) {
-        this.turnOrder += 1;
-        this.orderByItem.set(event.item_id, this.turnOrder);
+      if (event.type === 'input_audio_buffer.committed') {
+        this.bufferedAudio = false;
+        if (event.item_id) {
+          this.turnOrder += 1;
+          this.orderByItem.set(event.item_id, this.turnOrder);
+        }
       }
       if (event.type === 'conversation.item.input_audio_transcription.delta') {
         emit({ type: 'delta', text: event.delta ?? '' });
@@ -169,6 +182,13 @@ export class StreamingTranscriptionService {
       type: 'input_audio_buffer.append',
       audio: Buffer.from(chunk).toString('base64'),
     }));
+    this.bufferedAudio = true;
+  }
+
+  commitAudio(): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN || !this.bufferedAudio) return;
+    this.socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
+    this.bufferedAudio = false;
   }
 
   stop(): void {
@@ -179,8 +199,8 @@ export class StreamingTranscriptionService {
     if (!socket) return;
 
     try {
-      if (socket.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
+      if (socket.readyState === WebSocket.OPEN && this.bufferedAudio) {
+        this.commitAudio();
       }
     } catch {
       // Socket is already closing.

@@ -248,7 +248,7 @@ export default function App() {
     let systemStream: MediaStream | null;
     try {
       dispatch(setError(undefined));
-      await window.opencluely.startTranscription();
+      const transcriptionSession = await window.opencluely.startTranscription();
 
       try {
         systemStream = await navigator.mediaDevices.getDisplayMedia({
@@ -289,8 +289,27 @@ export default function App() {
       const processor = context.createScriptProcessor(4096, 1, 1);
       const silentOutput = context.createGain();
       silentOutput.gain.value = 0;
+      let vadSpeechActive = false;
+      let vadSilenceSince = 0;
       processor.onaudioprocess = (event) => {
         const input = event.inputBuffer.getChannelData(0);
+        if (transcriptionSession.manualCommitRequired) {
+          let squareSum = 0;
+          for (let index = 0; index < input.length; index += 1) squareSum += input[index] * input[index];
+          const rms = Math.sqrt(squareSum / input.length);
+          const now = performance.now();
+          if (rms > 0.012) {
+            vadSpeechActive = true;
+            vadSilenceSince = 0;
+          } else if (vadSpeechActive) {
+            if (!vadSilenceSince) vadSilenceSince = now;
+            if (now - vadSilenceSince > 650) {
+              vadSpeechActive = false;
+              vadSilenceSince = 0;
+              void window.opencluely.commitAudio();
+            }
+          }
+        }
         const downsampled = downsampleFloat32(input, context.sampleRate, 24000);
         const pcm = float32ToPcm16(downsampled);
         void window.opencluely.pushAudio(pcm.buffer.slice(0) as ArrayBuffer);

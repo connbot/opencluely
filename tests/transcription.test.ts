@@ -36,15 +36,33 @@ async function mockRealtimeServer(): Promise<MockRealtimeServer> {
   };
 }
 
+async function waitFor(condition: () => boolean): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const startedAt = Date.now();
+    const wait = setInterval(() => {
+      if (condition()) {
+        clearInterval(wait);
+        resolve();
+      } else if (Date.now() - startedAt > 2000) {
+        clearInterval(wait);
+        reject(new Error('timed out waiting for condition'));
+      }
+    }, 5);
+  });
+}
+
 describe('StreamingTranscriptionService', () => {
   const originalKey = process.env.OPENAI_API_KEY;
   const originalUrl = process.env.OPENCLUELY_REALTIME_URL;
+  const originalModel = process.env.OPENCLUELY_TRANSCRIPTION_MODEL;
 
   afterEach(() => {
     if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = originalKey;
     if (originalUrl === undefined) delete process.env.OPENCLUELY_REALTIME_URL;
     else process.env.OPENCLUELY_REALTIME_URL = originalUrl;
+    if (originalModel === undefined) delete process.env.OPENCLUELY_TRANSCRIPTION_MODEL;
+    else process.env.OPENCLUELY_TRANSCRIPTION_MODEL = originalModel;
   });
 
   it('waits for the transcription session to accept server_vad configuration', async () => {
@@ -71,32 +89,61 @@ describe('StreamingTranscriptionService', () => {
     process.env.OPENCLUELY_REALTIME_URL = `ws://127.0.0.1:${address.port}`;
 
     const events: TranscriptEvent[] = [];
-    const finalEvent = new Promise<TranscriptEvent>((resolve) => {
-      const wait = setInterval(() => {
-        const event = events.find((item) => item.type === 'final');
-        if (event) {
-          clearInterval(wait);
-          resolve(event);
-        }
-      }, 5);
-    });
     const service = new StreamingTranscriptionService();
     await service.start((event) => events.push(event));
 
     const socket = mock.sockets[0];
-    socket.send(JSON.stringify({ type: 'input_audio_buffer.speech_started', item_id: 'item-1' }));
+    service.pushPcm(new Uint8Array([1, 0]));
     service.stop();
-    await new Promise<void>((resolve) => {
-      const wait = setInterval(() => {
-        if (mock.messages.some((message) => message.type === 'input_audio_buffer.commit')) {
-          clearInterval(wait);
-          resolve();
-        }
-      }, 5);
-    });
+    await waitFor(() => mock.messages.some((message) => message.type === 'input_audio_buffer.commit'));
+    socket.send(JSON.stringify({ type: 'input_audio_buffer.committed', item_id: 'item-1' }));
     socket.send(JSON.stringify({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item-1', transcript: '最后一句话' }));
 
-    await expect(finalEvent).resolves.toMatchObject({ type: 'final', text: '最后一句话', turnOrder: 1 });
+    await waitFor(() => events.some((event) => event.type === 'final'));
+    expect(events.find((event) => event.type === 'final')).toMatchObject({ type: 'final', text: '最后一句话', turnOrder: 1 });
     await mock.close();
+  });
+
+  it('keeps turn order monotonic when recording restarts without clearing the transcript', async () => {
+    const mock = await mockRealtimeServer();
+    const address = mock.server.address() as AddressInfo;
+    process.env.OPENAI_API_KEY = 'test-key';
+    process.env.OPENCLUELY_REALTIME_URL = `ws://127.0.0.1:${address.port}`;
+
+    const events: TranscriptEvent[] = [];
+    const service = new StreamingTranscriptionService();
+    await service.start((event) => events.push(event));
+    mock.sockets[0].send(JSON.stringify({ type: 'input_audio_buffer.committed', item_id: 'item-1' }));
+    mock.sockets[0].close();
+    await waitFor(() => !service.isRunning);
+
+    await service.start((event) => events.push(event));
+    const socket = mock.sockets[1];
+    socket.send(JSON.stringify({ type: 'input_audio_buffer.committed', item_id: 'item-2' }));
+    socket.send(JSON.stringify({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item-2', transcript: '重启后的第一句话' }));
+
+    await waitFor(() => events.some((event) => event.type === 'final'));
+    expect(events.find((event) => event.type === 'final')).toMatchObject({ turnOrder: 2 });
+    service.stop();
+    await mock.close();
+  });
+
+  it('uses manual commit mode for realtime models that do not support server_vad', async () => {
+    const mock = await mockRealtimeServer();
+    const address = mock.server.address() as AddressInfo;
+    process.env.OPENAI_API_KEY = 'test-key';
+    process.env.OPENCLUELY_REALTIME_URL = `ws://127.0.0.1:${address.port}`;
+    process.env.OPENCLUELY_TRANSCRIPTION_MODEL = 'gpt-realtime-whisper';
+
+    const service = new StreamingTranscriptionService();
+    try {
+      await service.start(() => undefined);
+      const update = mock.messages.find((message) => message.type === 'session.update');
+      expect(update.session.audio.input.turn_detection).toBeNull();
+      expect(service.requiresManualCommit).toBe(true);
+    } finally {
+      service.stop();
+      await mock.close();
+    }
   });
 });

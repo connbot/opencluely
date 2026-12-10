@@ -95,7 +95,7 @@ function registerIpc(): void {
 
   ipcMain.handle('transcription:start', async () => {
     await transcription.start((event) => send('transcription:event', event));
-    return { ok: true };
+    return { manualCommitRequired: transcription.requiresManualCommit };
   });
   ipcMain.handle('transcription:push', (_event, chunk: ArrayBuffer) => {
     transcription.pushPcm(new Uint8Array(chunk));
