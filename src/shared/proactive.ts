@@ -34,26 +34,43 @@ export function detectProactiveTrigger(text: string): ProactiveTrigger | null {
 }
 
 export function extractActionItems(text: string): string[] {
+  const seen = new Set<string>();
   return text
     .split(/[\n。；;？?！!]+/)
     .map((part) => part.trim())
     .filter(Boolean)
     .filter((part) => ACTION_RE.test(part) || /^(我|你|他|她|我们|张三|李四|王五|[A-Z][a-z]+)\s*(会|来|负责)/.test(part))
+    .filter((part) => {
+      const key = part.toLowerCase().replace(/[\s,，.。!！?？;；:：-]/g, '');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .slice(0, 8);
 }
 
 export function heuristicSummary(text: string): string {
-  const compact = text.replace(/\s+/g, ' ').trim();
-  if (!compact) return '还没有足够的会议内容。';
-  const sentences = compact
-    .split(/(?<=[。！？.!?])\s*/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const lines = text
+    .split('\n')
+    .map((line) => line.replace(/^\s*#{1,6}\s*/, '').replace(/^\s*[-*•]\s+/, '').replace(/\s+/g, ' ').trim())
+    .filter((line) => line && !/^(重点|决策|行动项|风险\/?未决问题|summary|action items?|decisions?|risks?)$/i.test(line));
+  const normalized = lines.join('\n');
+  if (!normalized) return '还没有足够的会议内容。';
+  const sentences: string[] = [];
+  const seen = new Set<string>();
+  for (const line of lines) {
+    for (const sentence of line.split(/(?<=[。！？.!?])\s*/).map((part) => part.trim()).filter(Boolean)) {
+      const key = sentence.toLowerCase().replace(/[\s,，.。!！?？;；:：-]/g, '');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      sentences.push(sentence);
+    }
+  }
   const keySentences = sentences
     .filter((s) => /(决定|重点|关键|目标|风险|阻塞|上线|发布|PR|feature|行动项|下一步)/i.test(s))
     .slice(0, 5);
   const selected = (keySentences.length ? keySentences : sentences.slice(-3)).slice(0, 5);
-  const actions = extractActionItems(compact);
+  const actions = extractActionItems(normalized);
   return [
     '### 重点',
     ...selected.map((s) => `- ${s}`),

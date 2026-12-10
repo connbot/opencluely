@@ -49,6 +49,14 @@ describe('meeting extraction helpers', () => {
     expect(summary).toContain('### 行动项');
   });
 
+  it('dedupes carried-forward notes so new decisions remain in refreshed summaries', () => {
+    const first = heuristicSummary('我们决定先做隐私模式。行动项：小明周五前确认成本。下一步接 Zoom。');
+    const refreshed = heuristicSummary(`${first}\n我们决定先做隐私模式。行动项：小明周五前确认成本。下一步接 Zoom。最后决定周五发布。`);
+    expect(refreshed).toContain('最后决定周五发布');
+    expect(refreshed.match(/我们决定先做隐私模式/g)).toHaveLength(1);
+    expect(refreshed.match(/行动项：小明周五前确认成本/g)?.length).toBeLessThanOrEqual(2);
+  });
+
   it('keeps the latest transcript within a character budget', () => {
     const segments = [1, 2, 3].map((index) => ({ text: `line-${index}`, startedAt: index }));
     expect(transcriptWindow(segments, 9)).toBe('line-3');
