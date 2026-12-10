@@ -27,6 +27,7 @@ import {
   appendPartial,
   clearMeeting,
   patchInsight,
+  removeInsightsByType,
   setDefaultRepo,
   setError,
   setListening,
@@ -77,7 +78,8 @@ async function runAgentTask(kind: AgentRequest['kind'], input: string, title: st
         ? 'screen-answer'
         : kind;
   if (kind === 'summary' && state.insights.some((card) => card.type === 'summary' && card.status === 'streaming')) return;
-  const card = createCard(cardType, title, input, kind === 'summary' ? 'summary-live' : undefined);
+  if (kind === 'summary') store.dispatch(removeInsightsByType('summary'));
+  const card = createCard(cardType, title, input);
   store.dispatch(upsertInsight(card));
   try {
     await window.opencluely.runAgent({

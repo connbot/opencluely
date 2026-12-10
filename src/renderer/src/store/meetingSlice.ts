@@ -84,6 +84,9 @@ export const meetingSlice = createSlice({
       if (action.payload.data !== undefined) card.data = action.payload.data;
       state.insights = prioritizeInsights(state.insights);
     },
+    removeInsightsByType(state, action: PayloadAction<InsightCard['type']>) {
+      state.insights = state.insights.filter((card) => card.type !== action.payload);
+    },
     clearMeeting(state) {
       state.segments = [];
       state.partialText = '';
@@ -103,6 +106,7 @@ export const {
   appendPartial,
   upsertInsight,
   patchInsight,
+  removeInsightsByType,
   clearMeeting,
 } = meetingSlice.actions;
 
