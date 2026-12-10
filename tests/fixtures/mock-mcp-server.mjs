@@ -1,3 +1,4 @@
+import process from 'node:process';
 import readline from 'node:readline';
 
 const rl = readline.createInterface({ input: process.stdin });
