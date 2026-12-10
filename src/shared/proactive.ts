@@ -35,7 +35,7 @@ export function detectProactiveTrigger(text: string): ProactiveTrigger | null {
 
 export function extractActionItems(text: string): string[] {
   return text
-    .split(/[\n。；;]+/)
+    .split(/[\n。；;？?！!]+/)
     .map((part) => part.trim())
     .filter(Boolean)
     .filter((part) => ACTION_RE.test(part) || /^(我|你|他|她|我们|张三|李四|王五|[A-Z][a-z]+)\s*(会|来|负责)/.test(part))

@@ -33,6 +33,7 @@ describe('detectProactiveTrigger', () => {
 describe('meeting extraction helpers', () => {
   it('extracts action lines', () => {
     expect(extractActionItems('行动项：小明周五前确认成本。小红负责整理 demo。')).toHaveLength(2);
+    expect(extractActionItems('问题怎么解决？ 行动项：小明周五前确认成本。')[0]).toContain('行动项');
   });
 
   it('creates a heuristic summary with action items', () => {
