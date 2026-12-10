@@ -68,8 +68,13 @@ export function transcriptWindow<T extends { text: string; startedAt: number }>(
   for (let i = segments.length - 1; i >= 0; i -= 1) {
     const line = segments[i].text.trim();
     if (!line) continue;
+    const remaining = maxChars - total;
+    if (remaining <= 0) break;
+    if (line.length > remaining) {
+      if (out.length === 0) out.unshift(line.slice(-remaining));
+      break;
+    }
     total += line.length;
-    if (total > maxChars) break;
     out.unshift(line);
   }
   return out.join('\n');

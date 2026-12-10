@@ -28,6 +28,13 @@ describe('detectProactiveTrigger', () => {
   it('detects action items', () => {
     expect(detectProactiveTrigger('行动项：小明周五前确认成本')?.type).toBe('action-item');
   });
+  it('keeps the tail when one transcript segment exceeds the context window', () => {
+    const long = `prefix-${'x'.repeat(7000)}-suffix`;
+    const window = transcriptWindow([{ text: long, startedAt: 1 }], 6000);
+    expect(window.length).toBeLessThanOrEqual(6000);
+    expect(window.endsWith('-suffix')).toBe(true);
+  });
+
 });
 
 describe('meeting extraction helpers', () => {
@@ -46,6 +53,13 @@ describe('meeting extraction helpers', () => {
     const segments = [1, 2, 3].map((index) => ({ text: `line-${index}`, startedAt: index }));
     expect(transcriptWindow(segments, 9)).toBe('line-3');
   });
+  it('keeps the tail when one transcript segment exceeds the context window', () => {
+    const long = `prefix-${'x'.repeat(7000)}-suffix`;
+    const window = transcriptWindow([{ text: long, startedAt: 1 }], 6000);
+    expect(window.length).toBeLessThanOrEqual(6000);
+    expect(window.endsWith('-suffix')).toBe(true);
+  });
+
 });
 
 describe('audio conversion', () => {
@@ -61,4 +75,11 @@ describe('audio conversion', () => {
     expect(new DataView(pcm.buffer).getInt16(2, true)).toBeGreaterThan(32000);
     expect(new DataView(pcm.buffer).getInt16(4, true)).toBeLessThan(-32000);
   });
+  it('keeps the tail when one transcript segment exceeds the context window', () => {
+    const long = `prefix-${'x'.repeat(7000)}-suffix`;
+    const window = transcriptWindow([{ text: long, startedAt: 1 }], 6000);
+    expect(window.length).toBeLessThanOrEqual(6000);
+    expect(window.endsWith('-suffix')).toBe(true);
+  });
+
 });
