@@ -1,0 +1,90 @@
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import type { AppStatus, InsightCard, TranscriptSegment } from '../../../shared/types';
+
+export type MeetingState = {
+  segments: TranscriptSegment[];
+  partialText: string;
+  listening: boolean;
+  insights: InsightCard[];
+  defaultRepo: string;
+  modelLabel: string;
+  modelAvailable: boolean;
+  platform: string;
+  lastError?: string;
+};
+
+const initialState: MeetingState = {
+  segments: [],
+  partialText: '',
+  listening: false,
+  insights: [],
+  defaultRepo: '',
+  modelLabel: '加载中',
+  modelAvailable: false,
+  platform: 'unknown',
+};
+
+export const meetingSlice = createSlice({
+  name: 'meeting',
+  initialState,
+  reducers: {
+    setStatus(state, action: PayloadAction<AppStatus>) {
+      state.listening = action.payload.transcription === 'listening';
+      state.modelAvailable = action.payload.modelAvailable;
+      state.modelLabel = action.payload.modelLabel;
+      state.platform = action.payload.platform;
+    },
+    setListening(state, action: PayloadAction<boolean>) {
+      state.listening = action.payload;
+    },
+    setDefaultRepo(state, action: PayloadAction<string>) {
+      state.defaultRepo = action.payload;
+    },
+    setError(state, action: PayloadAction<string | undefined>) {
+      state.lastError = action.payload;
+    },
+    addSegment(state, action: PayloadAction<TranscriptSegment>) {
+      state.segments.push(action.payload);
+      state.partialText = '';
+    },
+    setPartial(state, action: PayloadAction<string>) {
+      state.partialText = action.payload;
+    },
+    appendPartial(state, action: PayloadAction<string>) {
+      state.partialText += action.payload;
+    },
+    upsertInsight(state, action: PayloadAction<InsightCard>) {
+      const index = state.insights.findIndex((card) => card.id === action.payload.id);
+      if (index >= 0) state.insights[index] = action.payload;
+      else state.insights.unshift(action.payload);
+    },
+    patchInsight(state, action: PayloadAction<{ id: string; body?: string; status?: InsightCard['status']; append?: string }>) {
+      const card = state.insights.find((item) => item.id === action.payload.id);
+      if (!card) return;
+      if (action.payload.append) card.body += action.payload.append;
+      if (action.payload.body !== undefined) card.body = action.payload.body;
+      if (action.payload.status) card.status = action.payload.status;
+    },
+    clearMeeting(state) {
+      state.segments = [];
+      state.partialText = '';
+      state.insights = [];
+      state.lastError = undefined;
+    },
+  },
+});
+
+export const {
+  setStatus,
+  setListening,
+  setDefaultRepo,
+  setError,
+  addSegment,
+  setPartial,
+  appendPartial,
+  upsertInsight,
+  patchInsight,
+  clearMeeting,
+} = meetingSlice.actions;
+
+export default meetingSlice.reducer;
