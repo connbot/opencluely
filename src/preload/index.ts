@@ -9,6 +9,7 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): () => vo
 
 const api = {
   getStatus: (): Promise<AppStatus> => ipcRenderer.invoke('app:status'),
+  hideWindow: (): Promise<void> => ipcRenderer.invoke('app:hide'),
   getSettings: (): Promise<{ defaultRepo: string }> => ipcRenderer.invoke('settings:get'),
   setSettings: (settings: { defaultRepo?: string }): Promise<{ defaultRepo: string }> => ipcRenderer.invoke('settings:set', settings),
   startTranscription: (): Promise<{ manualCommitRequired: boolean }> => ipcRenderer.invoke('transcription:start'),

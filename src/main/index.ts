@@ -80,6 +80,10 @@ async function captureScreen(): Promise<CaptureResult> {
 }
 
 function registerIpc(): void {
+  ipcMain.handle('app:hide', () => {
+    mainWindow?.hide();
+  });
+
   ipcMain.handle('app:status', (): AppStatus => ({
     transcription: transcription.isRunning ? 'listening' : 'idle',
     modelAvailable: agent.modelAvailable,

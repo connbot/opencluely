@@ -5,6 +5,7 @@ import {
   AudioLines,
   Bot,
   Camera,
+  Check,
   Copy,
   CornerDownLeft,
   Download,
@@ -17,6 +18,7 @@ import {
   Search,
   Settings,
   Square,
+  X,
 } from 'lucide-react';
 import type { RootState } from './store';
 import { store } from './store';
@@ -48,9 +50,14 @@ function nowId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function createCard(type: InsightCard['type'], title: string, sourceText?: string): InsightCard {
+function errorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/^Error invoking remote method '[^']+':\s*Error:\s*/, '');
+}
+
+function createCard(type: InsightCard['type'], title: string, sourceText?: string, id = nowId(type)): InsightCard {
   return {
-    id: nowId(type),
+    id,
     type,
     title,
     body: '正在思考…',
@@ -69,7 +76,8 @@ async function runAgentTask(kind: AgentRequest['kind'], input: string, title: st
       : kind === 'screen'
         ? 'screen-answer'
         : kind;
-  const card = createCard(cardType, title, input);
+  if (kind === 'summary' && state.insights.some((card) => card.type === 'summary' && card.status === 'streaming')) return;
+  const card = createCard(cardType, title, input, kind === 'summary' ? 'summary-live' : undefined);
   store.dispatch(upsertInsight(card));
   try {
     await window.opencluely.runAgent({
@@ -81,18 +89,24 @@ async function runAgentTask(kind: AgentRequest['kind'], input: string, title: st
       imageDataUrl,
     });
   } catch (error) {
-    store.dispatch(patchInsight({ id: card.id, status: 'error', body: error instanceof Error ? error.message : String(error) }));
+    store.dispatch(patchInsight({ id: card.id, status: 'error', body: errorMessage(error) }));
   }
 }
 
-async function captureAndAnswer(input: string): Promise<void> {
+let lastCaptureAt = 0;
+
+async function captureAndAnswer(input: string, beforeStart?: () => void, force = false): Promise<void> {
+  const now = Date.now();
+  if (!force && now - lastCaptureAt < 1500) return;
+  lastCaptureAt = now;
+  beforeStart?.();
   try {
     const capture = await window.opencluely.captureScreen();
     await runAgentTask('screen', input, '屏幕内容解答', capture.dataUrl);
   } catch (error) {
     const card = createCard('screen-answer', '屏幕内容解答', input);
     store.dispatch(upsertInsight(card));
-    store.dispatch(patchInsight({ id: card.id, status: 'error', body: error instanceof Error ? error.message : String(error) }));
+    store.dispatch(patchInsight({ id: card.id, status: 'error', body: errorMessage(error) }));
   }
 }
 
@@ -179,6 +193,8 @@ export default function App() {
   const [demoRunning, setDemoRunning] = useState(false);
   const [view, setView] = useState<'copilot' | 'transcript' | 'summary'>('copilot');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [demoConfirmOpen, setDemoConfirmOpen] = useState(false);
   const audioRef = useRef<AudioRuntime | null>(null);
   const demoTimerRef = useRef<number | null>(null);
   const transcriptListRef = useRef<HTMLDivElement | null>(null);
@@ -222,7 +238,7 @@ export default function App() {
     });
 
     const offCapture = window.opencluely.onCaptureShortcut(() => {
-      void captureAndAnswer('请解答当前屏幕上的内容');
+      void captureAndAnswer('请解答当前屏幕上的内容', () => setView('copilot'));
     });
 
     return () => {
@@ -322,24 +338,16 @@ export default function App() {
       dispatch(setListening(true));
       if (!systemStream) dispatch(setError('未能捕获系统音频，已退回“仅麦克风”。macOS 需要在系统选择器中勾选共享音频，并授予屏幕/系统音频权限。'));
     } catch (error) {
-      dispatch(setError(error instanceof Error ? error.message : String(error)));
+      dispatch(setError(errorMessage(error)));
       stopMic();
     }
   };
 
-  const toggleDemo = () => {
-    if (demoRunning) {
-      if (demoTimerRef.current) window.clearInterval(demoTimerRef.current);
-      demoTimerRef.current = null;
-      setDemoRunning(false);
-      return;
-    }
-
-    if ((meeting.segments.length > 0 || meeting.insights.length > 0) && !window.confirm('运行 Demo 会清空当前会议记录。要继续吗？')) return;
+  const startDemoPlayback = () => {
     proactiveCache.clear();
     dispatch(clearMeeting());
     lastSummaryCountRef.current = 0;
-    setView('copilot');
+    setView('transcript');
     setDemoRunning(true);
     let index = 0;
     ingestTranscript(demoLines[index], 'demo');
@@ -357,10 +365,26 @@ export default function App() {
     }, 3600);
   };
 
+  const toggleDemo = () => {
+    if (demoRunning) {
+      if (demoTimerRef.current) window.clearInterval(demoTimerRef.current);
+      demoTimerRef.current = null;
+      setDemoRunning(false);
+      return;
+    }
+
+    if (meeting.segments.length > 0 || meeting.insights.length > 0) {
+      setDemoConfirmOpen(true);
+      return;
+    }
+    startDemoPlayback();
+  };
+
   const submitQuestion = () => {
     const input = question.trim();
     if (!input) return;
     setQuestion('');
+    setView('copilot');
     void runAgentTask('ask', input, '秘书回答');
   };
 
@@ -377,6 +401,8 @@ export default function App() {
   const copyTranscript = async () => {
     const text = meeting.segments.map((segment) => `[${new Date(segment.startedAt).toLocaleTimeString()}] ${segment.speaker}: ${segment.text}`).join('\n');
     await navigator.clipboard.writeText(text);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1400);
   };
 
   const generateSummary = () => {
@@ -426,7 +452,12 @@ export default function App() {
           <button className="return-button" title="提问" onClick={submitQuestion}><CornerDownLeft size={16} /></button>
         </header>
 
-        {meeting.lastError ? <div className="error-banner">{meeting.lastError}</div> : null}
+        {meeting.lastError ? (
+          <div className="error-banner">
+            <span>{meeting.lastError}</span>
+            <button title="关闭错误提示" onClick={() => dispatch(setError(undefined))}><X size={13} /></button>
+          </div>
+        ) : null}
 
         <main className="conversation-surface">
           {view === 'copilot' ? (
@@ -453,7 +484,9 @@ export default function App() {
                     <button className="capture-confirm" onClick={() => {
                       const query = (card.data as { query?: string }).query ?? card.sourceText ?? '请解答当前屏幕上的内容';
                       dispatch(patchInsight({ id: card.id, data: {}, status: 'done', body: '已允许截屏；正在生成新的屏幕解答。' }));
-                      void captureAndAnswer(query);
+                      void captureAndAnswer(query, () => setView('copilot'), true).finally(() => {
+                        dispatch(patchInsight({ id: card.id, body: '已允许截屏；处理结果已生成在下方。' }));
+                      });
                     }}>
                       <Camera size={14} /> 允许截屏并解答
                     </button>
@@ -474,7 +507,9 @@ export default function App() {
               </header>
               <div className="record-subhead">
                 <span>TRANSCRIPT</span>
-                <button onClick={() => void copyTranscript()}><Copy size={13} /> Copy Transcript</button>
+                <button className={copied ? 'copied' : ''} onClick={() => void copyTranscript()}>
+                  {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Copied' : 'Copy Transcript'}
+                </button>
               </div>
               <div className="transcript-lines hud-scroll" ref={transcriptListRef}>
                 {meeting.segments.length === 0 ? <div className="empty-transcript">开始监听或运行 Demo，实时文字会出现在这里。</div> : null}
@@ -521,6 +556,7 @@ export default function App() {
           ) : null}
         </main>
 
+        {settingsOpen ? <button className="settings-backdrop" aria-label="关闭设置" onClick={() => setSettingsOpen(false)} /> : null}
         {settingsOpen ? (
           <div className="settings-popover">
             <label>
@@ -536,12 +572,28 @@ export default function App() {
           </div>
         ) : null}
 
+        {demoConfirmOpen ? (
+          <div className="modal-backdrop">
+            <div className="confirm-dialog">
+              <h2>清空当前会议？</h2>
+              <p>运行 Demo 会替换当前 transcript 和 insights。请先导出重要会议内容。</p>
+              <div className="confirm-actions">
+                <button onClick={() => setDemoConfirmOpen(false)}>取消</button>
+                <button className="danger" onClick={() => {
+                  setDemoConfirmOpen(false);
+                  startDemoPlayback();
+                }}>清空并运行 Demo</button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <footer className="control-bar">
           <button className="control-logo" title="OpenCluely"><Bot size={17} /></button>
           <div className="control-center">
-            <button title="捕获并解答屏幕内容" onClick={() => void captureAndAnswer('请解答当前屏幕上的内容')}><Camera size={16} /></button>
+            <button title="捕获并解答屏幕内容" onClick={() => void captureAndAnswer('请解答当前屏幕上的内容', () => setView('copilot'))}><Camera size={16} /></button>
             <button title="会议上下文设置" className={settingsOpen ? 'active' : ''} onClick={() => setSettingsOpen((open) => !open)}><Settings size={16} /></button>
-            <button title={view === 'transcript' ? '显示 Copilot' : '显示 Transcript'} className={view === 'transcript' ? 'active' : ''} onClick={() => setView(view === 'transcript' ? 'copilot' : 'transcript')}><LayoutGrid size={16} /></button>
+            <button title={view === 'transcript' ? '显示 Copilot' : '显示 Transcript'} className={view === 'transcript' ? 'active' : ''} onClick={() => setView(view === 'copilot' ? 'transcript' : 'copilot')}><LayoutGrid size={16} /></button>
             <span className="control-divider" />
             <button title={meeting.listening ? '停止监听' : '开始监听'} className={meeting.listening ? 'recording' : ''} onClick={() => (meeting.listening ? stopMic() : void startMic())}>
               <AudioLines size={17} />
@@ -552,6 +604,7 @@ export default function App() {
             <button className="text-control" title="运行 Demo 会议" onClick={toggleDemo}>{demoRunning ? <Square size={13} /> : <Mic size={13} />} Demo</button>
             <button title="导出 Markdown" onClick={exportMeeting}><Download size={15} /></button>
             <button title="清空会议" onClick={clearCurrentMeeting}><Eraser size={15} /></button>
+            <button title="隐藏窗口" onClick={() => void window.opencluely.hideWindow()}><X size={15} /></button>
           </div>
         </footer>
       </div>

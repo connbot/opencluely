@@ -13,6 +13,16 @@ export type MeetingState = {
   lastError?: string;
 };
 
+function isPendingCapture(card: InsightCard): boolean {
+  return Boolean(card.data && typeof card.data === 'object' && (card.data as { pendingCapture?: boolean }).pendingCapture);
+}
+
+function prioritizeInsights(cards: InsightCard[]): InsightCard[] {
+  const pending = cards.filter(isPendingCapture);
+  const rest = cards.filter((card) => !isPendingCapture(card));
+  return [...pending, ...rest];
+}
+
 const initialState: MeetingState = {
   segments: [],
   partialText: '',
@@ -63,6 +73,7 @@ export const meetingSlice = createSlice({
       const index = state.insights.findIndex((card) => card.id === action.payload.id);
       if (index >= 0) state.insights[index] = action.payload;
       else state.insights.unshift(action.payload);
+      state.insights = prioritizeInsights(state.insights);
     },
     patchInsight(state, action: PayloadAction<{ id: string; body?: string; status?: InsightCard['status']; append?: string; data?: unknown }>) {
       const card = state.insights.find((item) => item.id === action.payload.id);
@@ -71,6 +82,7 @@ export const meetingSlice = createSlice({
       if (action.payload.body !== undefined) card.body = action.payload.body;
       if (action.payload.status) card.status = action.payload.status;
       if (action.payload.data !== undefined) card.data = action.payload.data;
+      state.insights = prioritizeInsights(state.insights);
     },
     clearMeeting(state) {
       state.segments = [];
