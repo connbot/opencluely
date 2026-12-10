@@ -14,10 +14,13 @@ type RealtimeServerEvent = {
   delta?: string;
   transcript?: string;
   item_id?: string;
+  audio_end_ms?: number;
   error?: { message?: string };
 };
 
 const NO_SERVER_VAD_MODELS = new Set(['gpt-live-transcribe', 'gpt-realtime-whisper']);
+const SERVER_VAD_SILENCE_MS = 550;
+const PCM16_BYTES_PER_MS_AT_24KHZ = 48;
 
 function realtimeUrl(): string {
   return process.env.OPENCLUELY_REALTIME_URL ?? 'wss://api.openai.com/v1/realtime?intent=transcription';
@@ -36,7 +39,9 @@ export class StreamingTranscriptionService {
 
   private manualCommitRequired = false;
 
-  private bufferedAudio = false;
+  private audioMsAppended = 0;
+
+  private audioMsCommitted = 0;
 
   private readonly orderByItem = new Map<string, number>();
 
@@ -65,7 +70,8 @@ export class StreamingTranscriptionService {
     this.running = true;
     this.stopInitiated = false;
     this.manualCommitRequired = NO_SERVER_VAD_MODELS.has(model);
-    this.bufferedAudio = false;
+    this.audioMsAppended = 0;
+    this.audioMsCommitted = 0;
     this.orderByItem.clear();
 
     const isCurrent = () => this.generation === id && this.socket === socket;
@@ -79,12 +85,12 @@ export class StreamingTranscriptionService {
         return;
       }
 
-      if (event.type === 'input_audio_buffer.committed') {
-        this.bufferedAudio = false;
-        if (event.item_id) {
-          this.turnOrder += 1;
-          this.orderByItem.set(event.item_id, this.turnOrder);
-        }
+      if (event.type === 'input_audio_buffer.speech_stopped' && typeof event.audio_end_ms === 'number') {
+        this.audioMsCommitted = Math.max(this.audioMsCommitted, event.audio_end_ms + SERVER_VAD_SILENCE_MS);
+      }
+      if (event.type === 'input_audio_buffer.committed' && event.item_id) {
+        this.turnOrder += 1;
+        this.orderByItem.set(event.item_id, this.turnOrder);
       }
       if (event.type === 'conversation.item.input_audio_transcription.delta') {
         emit({ type: 'delta', text: event.delta ?? '' });
@@ -164,7 +170,7 @@ export class StreamingTranscriptionService {
                   type: 'server_vad',
                   threshold: 0.5,
                   prefix_padding_ms: 300,
-                  silence_duration_ms: 550,
+                  silence_duration_ms: SERVER_VAD_SILENCE_MS,
                 },
               },
             },
@@ -182,13 +188,13 @@ export class StreamingTranscriptionService {
       type: 'input_audio_buffer.append',
       audio: Buffer.from(chunk).toString('base64'),
     }));
-    this.bufferedAudio = true;
+    this.audioMsAppended += chunk.byteLength / PCM16_BYTES_PER_MS_AT_24KHZ;
   }
 
   commitAudio(): void {
-    if (!this.socket || this.socket.readyState !== WebSocket.OPEN || !this.bufferedAudio) return;
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN || this.audioMsAppended - this.audioMsCommitted < 1) return;
     this.socket.send(JSON.stringify({ type: 'input_audio_buffer.commit' }));
-    this.bufferedAudio = false;
+    this.audioMsCommitted = this.audioMsAppended;
   }
 
   stop(): void {
@@ -199,7 +205,7 @@ export class StreamingTranscriptionService {
     if (!socket) return;
 
     try {
-      if (socket.readyState === WebSocket.OPEN && this.bufferedAudio) {
+      if (socket.readyState === WebSocket.OPEN && this.audioMsAppended - this.audioMsCommitted >= 1) {
         this.commitAudio();
       }
     } catch {

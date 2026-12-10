@@ -93,7 +93,7 @@ describe('StreamingTranscriptionService', () => {
     await service.start((event) => events.push(event));
 
     const socket = mock.sockets[0];
-    service.pushPcm(new Uint8Array([1, 0]));
+    service.pushPcm(new Uint8Array(48 * 20));
     service.stop();
     await waitFor(() => mock.messages.some((message) => message.type === 'input_audio_buffer.commit'));
     socket.send(JSON.stringify({ type: 'input_audio_buffer.committed', item_id: 'item-1' }));
@@ -125,6 +125,45 @@ describe('StreamingTranscriptionService', () => {
     await waitFor(() => events.some((event) => event.type === 'final'));
     expect(events.find((event) => event.type === 'final')).toMatchObject({ turnOrder: 2 });
     service.stop();
+    await mock.close();
+  });
+
+
+
+  it('does not let a delayed server-VAD acknowledgement erase newer speech', async () => {
+    const mock = await mockRealtimeServer();
+    const address = mock.server.address() as AddressInfo;
+    process.env.OPENAI_API_KEY = 'test-key';
+    process.env.OPENCLUELY_REALTIME_URL = `ws://127.0.0.1:${address.port}`;
+
+    const service = new StreamingTranscriptionService();
+    await service.start(() => undefined);
+    service.pushPcm(new Uint8Array(48 * 700));
+    service.pushPcm(new Uint8Array(48 * 100));
+    mock.sockets[0].send(JSON.stringify({ type: 'input_audio_buffer.speech_stopped', item_id: 'item-1', audio_end_ms: 100 }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    service.stop();
+
+    await waitFor(() => mock.messages.some((message) => message.type === 'input_audio_buffer.commit'));
+    expect(mock.messages.filter((message) => message.type === 'input_audio_buffer.commit')).toHaveLength(1);
+    await mock.close();
+  });
+
+  it('does not flush an empty buffer after server VAD already committed the speech', async () => {
+    const mock = await mockRealtimeServer();
+    const address = mock.server.address() as AddressInfo;
+    process.env.OPENAI_API_KEY = 'test-key';
+    process.env.OPENCLUELY_REALTIME_URL = `ws://127.0.0.1:${address.port}`;
+
+    const service = new StreamingTranscriptionService();
+    await service.start(() => undefined);
+    service.pushPcm(new Uint8Array(48 * 600));
+    mock.sockets[0].send(JSON.stringify({ type: 'input_audio_buffer.speech_stopped', item_id: 'item-1', audio_end_ms: 50 }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    service.stop();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(mock.messages.some((message) => message.type === 'input_audio_buffer.commit')).toBe(false);
     await mock.close();
   });
 
