@@ -7,12 +7,12 @@ OpenCluely 不是 Cluely 的简单复刻，也不是面试作弊工具；目标�
 ## 当前 MVP 能力
 
 - **实时会议监听**：Electron 桌面应用，捕获麦克风；在支持的平台通过 Electron/Chromium loopback 同时捕获系统音频。
-- **实时 transcript**：基于 Vercel AI SDK `streamTranscription`，默认接 OpenAI realtime transcription。
+- **实时 transcript**：通过 OpenAI Realtime transcription websocket 持续转写，server VAD 会把每段语音实时 finalize 成 transcript。
 - **会议纪要**：自动/手动生成重点、决策、行动项、风险和未决问题。
 - **Proactive insights**：从 transcript 中识别会议意图，无需用户显式提问：
   - “之前那个关于 xxx feature 的 PR 现在是什么情况？” → 自动查 GitHub PR 状态。
   - “这个问题应该怎么解决？” → 自动公开搜索并整理方案。
-  - “屏幕上这道题怎么解？” → 自动截屏并用视觉模型解答。
+  - “屏幕上这道题怎么解？” → 先出现隐私确认卡，用户点击允许后才截屏并用视觉模型解答。
   - “行动项：……” → 自动提取 owner / deadline 线索。
 - **会议内问答**：底部输入框可直接问“刚才提到的方案有什么风险？”。
 - **Markdown 导出**：导出 transcript + insights，便于发到 Slack/Notion/Linear。
@@ -24,8 +24,8 @@ OpenCluely 不是 Cluely 的简单复刻，也不是面试作弊工具；目标�
 - **UI**: React + Redux Toolkit + Streamdown
 - **Agent brain**: [`@earendil-works/pi-agent-core`](https://github.com/earendil-works/pi) / Pi agent
 - **LLM abstraction**: `@earendil-works/pi-ai`（当前支持 OpenAI / Anthropic）
-- **Realtime transcription**: Vercel AI SDK + `@ai-sdk/openai`
-- **Tools**: GitHub REST API、Brave Search API（可选）、DuckDuckGo instant answers（降级）
+- **Realtime transcription**: OpenAI Realtime websocket（PCM16 + server VAD）
+- **Tools**: GitHub REST API、Brave Search API（可选）、DuckDuckGo instant answers（降级）、用户自定义 MCP servers
 
 ## Quick start
 
@@ -71,7 +71,7 @@ owner/repo
 
 1. 点击 **开始监听**。
 2. macOS 第一次会请求麦克风、屏幕录制/系统音频权限；系统音频需要在分享选择器中启用音频共享。
-3. 会议过程中右侧会自动出现 proactive cards。
+3. 会议过程中悬浮助手上方会自动出现 proactive cards。
 4. 点击 **屏幕解题** 或按 `Cmd/Ctrl+Shift+S` 解答当前屏幕内容。
 5. 点击 **生成纪要** 获取当前会议纪要。
 6. 点击 **导出** 下载 Markdown。
@@ -83,6 +83,19 @@ owner/repo
 | 显示/隐藏 OpenCluely | `Cmd/Ctrl+Shift+Space` |
 | 屏幕解题 | `Cmd/Ctrl+Shift+S` |
 
+## MCP 扩展接入
+
+OpenCluely 内置 GitHub PR 查询和公开搜索工具，也预留了标准 MCP 接入层。MCP 不由项目预配置；用户把需要的服务写到本地配置后，pi agent 会把这些工具一起纳入会议秘书能力。
+
+默认配置路径：
+
+```bash
+mkdir -p ~/.opencluely
+cp mcp.example.json ~/.opencluely/mcp.json
+```
+
+编辑 `~/.opencluely/mcp.json`，把需要的 server 的 `enabled` 改成 `true` 并填入自己的 command/url/env。配置使用常见的 `mcpServers` 格式，支持 stdio 与 Streamable HTTP；`${ENV_VAR}` 会从本机环境变量展开，不需要把密钥写进仓库。也可以用 `OPENCLUELY_MCP_CONFIG=/path/to/mcp.json` 指定其他配置文件。
+
 ## 架构
 
 ```text
@@ -92,13 +105,13 @@ owner/repo
 Renderer audio graph (PCM16 downsample)
         │ IPC
         ▼
-Main process ── streamTranscription ── transcript events
+Main process ── realtime transcription websocket ── transcript events
         │
         ▼
 Redux meeting state ── proactive trigger detector
         │
         ▼
-Pi agent core ── tools: GitHub PR / Web search / screen vision
+Pi agent core ── tools: GitHub PR / Web search / MCP / screen vision
         │
         ▼
 Streaming insight cards + meeting summary/action items

@@ -4,6 +4,7 @@ import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic';
 import { heuristicSummary } from '../shared/proactive';
 import type { AgentEventPayload, AgentRequest } from '../shared/types';
+import { McpToolRegistry } from './mcp';
 import { lookupGithubPr, searchWeb } from './tools';
 
 const SYSTEM_PROMPT = `You are OpenCluely, a proactive meeting secretary.
@@ -108,6 +109,8 @@ export class MeetingAgentService {
 
   private readonly setup: ModelSetup | null;
 
+  private readonly mcpTools = new McpToolRegistry();
+
   constructor() {
     this.setup = selectModel();
     this.modelAvailable = Boolean(this.setup);
@@ -124,11 +127,12 @@ export class MeetingAgentService {
       return fallback;
     }
 
+    const externalTools = await this.mcpTools.tools();
     const agent = new Agent({
       initialState: {
         systemPrompt: SYSTEM_PROMPT,
         model: this.setup.model,
-        tools: [githubTool(request.defaultRepo), webSearchTool()],
+        tools: [githubTool(request.defaultRepo), webSearchTool(), ...externalTools],
       },
       streamFn: this.setup.models.streamSimple.bind(this.setup.models),
       sessionId: `opencluely-${Date.now()}`,
@@ -161,6 +165,10 @@ export class MeetingAgentService {
       emit({ taskId: request.taskId, type: 'error', error: message });
       throw error;
     }
+  }
+
+  async close(): Promise<void> {
+    await this.mcpTools.close();
   }
 
   private async runFallback(request: AgentRequest): Promise<string> {

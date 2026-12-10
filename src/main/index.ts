@@ -154,6 +154,7 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   transcription.stop();
+  void agent.close();
 });
 
 app.on('window-all-closed', () => {
