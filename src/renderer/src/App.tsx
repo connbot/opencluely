@@ -316,6 +316,8 @@ export default function App() {
       return;
     }
 
+    if ((meeting.segments.length > 0 || meeting.insights.length > 0) && !window.confirm('运行 Demo 会清空当前会议记录。要继续吗？')) return;
+    proactiveCache.clear();
     dispatch(clearMeeting());
     lastSummaryCountRef.current = 0;
     setView('copilot');
@@ -348,6 +350,7 @@ export default function App() {
     demoTimerRef.current = null;
     setDemoRunning(false);
     lastSummaryCountRef.current = 0;
+    proactiveCache.clear();
     dispatch(clearMeeting());
     setView('copilot');
   };
