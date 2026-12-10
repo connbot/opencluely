@@ -36,6 +36,7 @@ export type AgentRequest = {
   transcriptContext: string;
   defaultRepo?: string;
   imageDataUrl?: string;
+  priorSummary?: string;
 };
 
 export type CaptureResult = {

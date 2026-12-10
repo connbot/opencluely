@@ -83,7 +83,11 @@ function webSearchTool(): AgentTool<any> {
 function buildPrompt(request: AgentRequest): string {
   const context = request.transcriptContext.trim() || '(no transcript yet)';
   if (request.kind === 'summary') {
-    return `请基于以下会议 transcript 做实时会议纪要。保持精炼，明确行动项。\n\nTranscript:\n${context}`;
+    const prior = request.priorSummary?.trim();
+    const carryForward = prior
+      ? `\n\n此前会议纪要（请保留仍然有效的早期重点、决策、行动项和风险，并与新增 transcript 合并去重）：\n${prior}\n`
+      : '';
+    return `请基于以下会议材料做实时会议纪要。保持精炼，明确行动项；不要因为 transcript 截断而丢掉此前纪要中仍然有效的信息。${carryForward}\n\n新增/近期 Transcript:\n${context}`;
   }
   if (request.kind === 'screen') {
     return `会议中需要理解/解答屏幕内容。用户请求：${request.input}\n\n最近会议上下文：\n${context}\n\n请阅读图片中的题目或内容，先给答案，再给简短解释。`;
@@ -174,7 +178,10 @@ export class MeetingAgentService {
   private async runFallback(request: AgentRequest): Promise<string> {
     if (request.kind === 'github-pr') return lookupGithubPr(request.input, request.defaultRepo);
     if (request.kind === 'web-search') return searchWeb(request.input);
-    if (request.kind === 'summary') return heuristicSummary(request.transcriptContext);
+    if (request.kind === 'summary') {
+      const source = request.priorSummary ? `${request.priorSummary}\n${request.transcriptContext}` : request.transcriptContext;
+      return heuristicSummary(source);
+    }
     if (request.kind === 'screen') {
       return '屏幕已捕获，但未配置视觉模型，所以我还不能读题。设置 `OPENAI_API_KEY` 或 `ANTHROPIC_API_KEY` 后可直接解答屏幕内容。';
     }

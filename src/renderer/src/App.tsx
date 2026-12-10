@@ -78,6 +78,9 @@ async function runAgentTask(kind: AgentRequest['kind'], input: string, title: st
         ? 'screen-answer'
         : kind;
   if (kind === 'summary' && state.insights.some((card) => card.type === 'summary' && card.status === 'streaming')) return;
+  const priorSummary = kind === 'summary'
+    ? state.insights.find((card) => card.type === 'summary' && card.status === 'done')?.body
+    : undefined;
   if (kind === 'summary') store.dispatch(removeInsightsByType('summary'));
   const card = createCard(cardType, title, input);
   store.dispatch(upsertInsight(card));
@@ -89,6 +92,7 @@ async function runAgentTask(kind: AgentRequest['kind'], input: string, title: st
       transcriptContext: transcriptWindow(state.segments),
       defaultRepo: state.defaultRepo || undefined,
       imageDataUrl,
+      priorSummary,
     });
   } catch (error) {
     store.dispatch(patchInsight({ id: card.id, status: 'error', body: errorMessage(error) }));
