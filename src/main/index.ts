@@ -101,6 +101,10 @@ function registerIpc(): void {
     transcription.pushPcm(new Uint8Array(chunk));
     return { ok: true };
   });
+  ipcMain.handle('transcription:commit', () => {
+    transcription.commitAudio();
+    return { ok: true };
+  });
   ipcMain.handle('transcription:stop', () => {
     transcription.stop();
     return { ok: true };
