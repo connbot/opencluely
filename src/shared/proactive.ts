@@ -39,7 +39,6 @@ function isDeadlineContinuation(text: string): boolean {
 }
 
 export function extractActionItems(text: string): string[] {
-  const seen = new Set<string>();
   const parts = text
     .split(/[\n。；;？?！!]+/)
     .map((part) => part.trim())
@@ -57,14 +56,20 @@ export function extractActionItems(text: string): string[] {
       actionParts.push(part);
     }
   });
-  return actionParts
-    .filter((part) => {
-      const key = part.toLowerCase().replace(/[\s,，.。!！?？;；:：-]/g, '');
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, 8);
+  const keyFor = (part: string) => part.toLowerCase().replace(/[\s,，.。!！?？;；:：-]/g, '');
+  const deduped: string[] = [];
+  for (const part of actionParts) {
+    const key = keyFor(part);
+    if (deduped.some((item) => keyFor(item) === key)) continue;
+    const prefixIndex = deduped.findIndex((item) => key.startsWith(keyFor(item)));
+    if (prefixIndex >= 0) {
+      deduped[prefixIndex] = part;
+      continue;
+    }
+    if (deduped.some((item) => keyFor(item).startsWith(key))) continue;
+    deduped.push(part);
+  }
+  return deduped.slice(0, 8);
 }
 
 export function heuristicSummary(text: string): string {

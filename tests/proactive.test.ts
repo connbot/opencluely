@@ -51,6 +51,12 @@ describe('meeting extraction helpers', () => {
     expect(extractActionItems('行动项：小明确认成本\n小红负责周五前提交预算')).toEqual(['行动项：小明确认成本', '小红负责周五前提交预算']);
   });
 
+  it('replaces a carried-forward task with its newly dated version instead of duplicating it', () => {
+    const first = heuristicSummary('行动项：小明确认成本。');
+    const items = extractActionItems(`${first}\n行动项：小明确认成本\n时间定在下周五`);
+    expect(items).toEqual(['行动项：小明确认成本；时间定在下周五']);
+  });
+
   it('creates a heuristic summary with action items', () => {
     const summary = heuristicSummary('我们决定先做隐私模式。行动项：小明周五前确认成本。下一步接 Zoom。');
     expect(summary).toContain('### 重点');
