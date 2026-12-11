@@ -35,7 +35,7 @@ export function detectProactiveTrigger(text: string): ProactiveTrigger | null {
 
 function isDeadlineContinuation(text: string): boolean {
   return text.length <= 80
-    && /(截止|期限|deadline|周[一二三四五六日天]|星期[一二三四五六日天]|明天|下周|月底|年前|by\s|before\s)/i.test(text);
+    && /(截止|期限|时间|deadline|due\b|by\s|before\s)/i.test(text);
 }
 
 export function extractActionItems(text: string): string[] {
