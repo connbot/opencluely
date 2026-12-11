@@ -33,13 +33,31 @@ export function detectProactiveTrigger(text: string): ProactiveTrigger | null {
   return null;
 }
 
+function isDeadlineContinuation(text: string): boolean {
+  return text.length <= 80
+    && /(截止|期限|deadline|周[一二三四五六日天]|星期[一二三四五六日天]|明天|下周|月底|年前|by\s|before\s)/i.test(text);
+}
+
 export function extractActionItems(text: string): string[] {
   const seen = new Set<string>();
-  return text
+  const parts = text
     .split(/[\n。；;？?！!]+/)
     .map((part) => part.trim())
-    .filter(Boolean)
-    .filter((part) => ACTION_RE.test(part) || /^(我|你|他|她|我们|张三|李四|王五|[A-Z][a-z]+)\s*(会|来|负责)/.test(part))
+    .filter(Boolean);
+  const actionParts: string[] = [];
+  const consumed = new Set<number>();
+  parts.forEach((part, index) => {
+    if (consumed.has(index)) return;
+    if (!ACTION_RE.test(part) && !/^(我|你|他|她|我们|张三|李四|王五|[A-Z][a-z]+)\s*(会|来|负责)/.test(part)) return;
+    const next = parts[index + 1];
+    if (next && isDeadlineContinuation(next)) {
+      consumed.add(index + 1);
+      actionParts.push(`${part}；${next}`);
+    } else {
+      actionParts.push(part);
+    }
+  });
+  return actionParts
     .filter((part) => {
       const key = part.toLowerCase().replace(/[\s,，.。!！?？;；:：-]/g, '');
       if (seen.has(key)) return false;

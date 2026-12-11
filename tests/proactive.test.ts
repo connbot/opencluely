@@ -43,6 +43,10 @@ describe('meeting extraction helpers', () => {
     expect(extractActionItems('问题怎么解决？ 行动项：小明周五前确认成本。')[0]).toContain('行动项');
   });
 
+  it('keeps a deadline that arrives as the next transcript segment with its action item', () => {
+    expect(extractActionItems('行动项：小明确认成本\n时间定在下周五')).toEqual(['行动项：小明确认成本；时间定在下周五']);
+  });
+
   it('creates a heuristic summary with action items', () => {
     const summary = heuristicSummary('我们决定先做隐私模式。行动项：小明周五前确认成本。下一步接 Zoom。');
     expect(summary).toContain('### 重点');
