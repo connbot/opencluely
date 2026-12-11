@@ -74,16 +74,15 @@ export function heuristicSummary(text: string): string {
     .filter((line) => line && !/^(重点|决策|行动项|风险\/?未决问题|summary|action items?|decisions?|risks?)$/i.test(line));
   const normalized = lines.join('\n');
   if (!normalized) return '还没有足够的会议内容。';
-  const sentences: string[] = [];
-  const seen = new Set<string>();
+  const deduped = new Map<string, string>();
   for (const line of lines) {
     for (const sentence of line.split(/(?<=[。！？.!?])\s*/).map((part) => part.trim()).filter(Boolean)) {
       const key = sentence.toLowerCase().replace(/[\s,，.。!！?？;；:：-]/g, '');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      sentences.push(sentence);
+      if (deduped.has(key)) deduped.delete(key);
+      deduped.set(key, sentence);
     }
   }
+  const sentences = [...deduped.values()];
   const keySentences = sentences
     .filter((s) => /(决定|重点|关键|目标|风险|阻塞|上线|发布|PR|feature|行动项|下一步)/i.test(s))
     .slice(0, 5);

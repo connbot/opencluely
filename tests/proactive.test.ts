@@ -61,6 +61,11 @@ describe('meeting extraction helpers', () => {
     expect(refreshed.match(/行动项：小明周五前确认成本/g)?.length).toBeLessThanOrEqual(2);
   });
 
+  it('keeps a repeated correction at its latest position in recency fallback summaries', () => {
+    const summary = heuristicSummary('可以采用方案 A。话题一。话题二。话题三。可以采用方案 A。');
+    expect(summary).toContain('可以采用方案 A');
+  });
+
   it('keeps the latest transcript within a character budget', () => {
     const segments = [1, 2, 3].map((index) => ({ text: `line-${index}`, startedAt: index }));
     expect(transcriptWindow(segments, 9)).toBe('line-3');
